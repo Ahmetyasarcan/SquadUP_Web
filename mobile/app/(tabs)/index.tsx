@@ -13,7 +13,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useAuth } from '../../contexts/AuthContext';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { getActivities, joinActivity, getParticipationStatus } from '../../services/api';
 import { buildActivityPipeline } from '../../utils/filters';
 import ActivityCard from '../../components/ActivityCard';
@@ -34,10 +35,12 @@ export default function ActivitiesScreen() {
     sortOrder: 'asc' as any,
   });
 
-  useEffect(() => {
-    StatusBar.setBarStyle('light-content');
-    loadActivities();
-  }, [user]);
+  useFocusEffect(
+    useCallback(() => {
+      StatusBar.setBarStyle('light-content');
+      loadActivities();
+    }, [user])
+  );
 
   async function loadActivities() {
     setLoading(true);

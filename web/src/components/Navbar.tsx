@@ -89,6 +89,17 @@ export default function Navbar() {
     } catch { toast.error('İşlem başarısız'); }
   }
 
+  const handleNotificationClick = (item: any) => {
+    setShowNotif(false);
+    if (item.type && item.type.startsWith('activity_') && item.related_id) {
+      navigate(`/activities/${item.related_id}`);
+    } else if (item.type === 'message' && item.related_id) {
+      navigate(`/messages`);
+    } else if (item.type && item.type.startsWith('friend_') && item.related_id) {
+      navigate(`/friends`);
+    }
+  };
+
   async function handleLogout() {
     try { await signOut(); navigate('/'); } catch (e) { console.error(e); }
   }
@@ -155,7 +166,7 @@ export default function Navbar() {
                         ) : (
                           <div className="divide-y divide-dark-border">
                             {notifications.map((n) => (
-                              <div key={n.id} className={`flex gap-3 px-5 py-4 hover:bg-dark-hover transition-colors cursor-pointer ${!n.read ? 'bg-primary-500/5' : ''}`}>
+                              <div key={n.id} onClick={() => handleNotificationClick(n)} className={`flex gap-3 px-5 py-4 hover:bg-dark-hover transition-colors cursor-pointer ${!n.read ? 'bg-primary-500/5' : ''}`}>
                                 <div className={`mt-0.5 p-2 rounded-lg flex-shrink-0 ${!n.read ? 'bg-primary-500/15' : 'bg-dark-hover'}`}>
                                   <NotifIcon type={n.type} />
                                 </div>

@@ -371,37 +371,69 @@ def join_activity(user_id: str, activity_id: str) -> Dict:
     """
     client = get_client()
 
-    # Check if already joined or pending
+    # Check if already joined or pending (regardless of status, since (user_id, activity_id) is unique)
     existing = (
         client.table("participations")
         .select("id, status")
         .eq("user_id", user_id)
         .eq("activity_id", activity_id)
-        .in_("status", ["joined", "attended", "pending"])
         .execute()
     )
-    if existing.data:
-        status = existing.data[0]["status"]
-        if status == "pending":
-            raise ValueError("Bu etkinlik için onay bekleyen bir isteğiniz zaten var")
-        raise ValueError("User has already joined this activity")
 
-    # Check capacity
     activity = get_activity_by_id(activity_id)
     if not activity:
         raise ValueError(f"Activity {activity_id} not found")
 
-    current_count = get_activity_participant_count(activity_id)
-    if current_count >= activity["max_participants"]:
-        raise ValueError("Activity is full")
+    if existing.data:
+        record = existing.data[0]
+        status = record["status"]
+        if status == "pending":
+            raise ValueError("Bu etkinlik için onay bekleyen bir isteğiniz zaten var")
+        elif status in ["joined", "attended"]:
+            raise ValueError("Bu etkinliğe zaten katıldınız")
+        elif status == "cancelled":
+            # Re-join: check capacity
+            current_count = get_activity_participant_count(activity_id)
+            if current_count >= activity["max_participants"]:
+                raise ValueError("Etkinlik kontenjanı dolu")
 
-    # Create participation as pending
-    payload = {
-        "user_id": user_id,
-        "activity_id": activity_id,
-        "status": "pending",
-    }
-    result = client.table("participations").insert(payload).execute()
+            # Update status to pending
+            try:
+                result = (
+                    client.table("participations")
+                    .update({"status": "pending"})
+                    .eq("id", record["id"])
+                    .execute()
+                )
+                if not result.data:
+                    raise Exception("Re-join update failed")
+                ret_val = result.data[0]
+            except Exception as update_err:
+                raise ValueError(f"Katılım isteği güncellenemedi: {str(update_err)}")
+        else:
+            raise ValueError(f"Bu etkinlik için geçersiz katılım durumu: {status}")
+    else:
+        # Check capacity
+        current_count = get_activity_participant_count(activity_id)
+        if current_count >= activity["max_participants"]:
+            raise ValueError("Etkinlik kontenjanı dolu")
+
+        # Create participation as pending
+        payload = {
+            "user_id": user_id,
+            "activity_id": activity_id,
+            "status": "pending",
+        }
+        try:
+            result = client.table("participations").insert(payload).execute()
+            if not result.data:
+                raise Exception("Insert failed")
+            ret_val = result.data[0]
+        except Exception as insert_err:
+            err_msg = str(insert_err)
+            if "23505" in err_msg or "unique constraint" in err_msg:
+                raise ValueError("Bu etkinliğe zaten katıldınız veya onay bekleyen isteğiniz var")
+            raise Exception(f"Katılım isteği oluşturulamadı: {err_msg}")
 
     # ── Send notification to activity creator (skip if user IS the creator) ──
     creator_id = activity.get("creator_id")
@@ -422,9 +454,9 @@ def join_activity(user_id: str, activity_id: str) -> Dict:
             }).execute()
         except Exception as notif_err:
             # Non-fatal: don't block the join if notification fails
-            print(f"Warning: Could not send join notification: {notif_err}")
+            print("Warning: Could not send join notification:", str(notif_err).encode('ascii', 'ignore').decode('ascii'))
 
-    return result.data[0]
+    return ret_val
 
 
 # ---------------------------------------------------------------------------

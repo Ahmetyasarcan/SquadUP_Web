@@ -15,7 +15,7 @@
 import { create } from 'zustand';
 import axios from 'axios';
 
-const API_BASE = 'http://localhost:5000/api'; // Update to your backend URL
+const API_BASE = 'http://10.192.158.60:5000/api'; // Update to your backend URL
 
 // ---------------------------------------------------------------------------
 // Pure helper: safely add to joined IDs without duplication (immutable)

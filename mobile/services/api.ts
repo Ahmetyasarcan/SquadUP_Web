@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { MOCK_ACTIVITIES, MOCK_SQUADS, MOCK_FRIENDS } from '../constants/mockData';
 
 // Change this to your computer's local IP when testing on physical device
-const API_BASE = 'http://172.20.10.4:5000/api';
+const API_BASE = 'http://10.192.158.60:5000/api';
 
 // ========== ERROR HANDLING ==========
 
@@ -39,8 +39,8 @@ async function fetchAPI<T>(url: string, options?: RequestInit): Promise<T> {
 export async function getActivities(category?: string): Promise<Activity[]> {
   try {
     const params = category && category !== 'all' ? `?category=${category}` : '';
-    const data = await fetchAPI<{activities: Activity[]}>(`${API_BASE}/activities${params}`);
-    
+    const data = await fetchAPI<{ activities: Activity[] }>(`${API_BASE}/activities${params}`);
+
     // If we have real data, use it. Otherwise, use mock for demo.
     if (data.activities && data.activities.length > 0) {
       return data.activities;
@@ -83,7 +83,7 @@ export async function createActivity(data: {
 
 export async function getUser(id: string): Promise<User> {
   try {
-    const data = await fetchAPI<{user: User}>(`${API_BASE}/users/${id}`);
+    const data = await fetchAPI<{ user: User }>(`${API_BASE}/users/${id}`);
     return data.user;
   } catch (err) {
     return MOCK_FRIENDS.find(u => u.id === id) || MOCK_FRIENDS[0];
@@ -92,7 +92,7 @@ export async function getUser(id: string): Promise<User> {
 
 export async function updateUser(id: string, userData: Partial<User>): Promise<User> {
   try {
-    const data = await fetchAPI<{user: User}>(`${API_BASE}/users/${id}`, {
+    const data = await fetchAPI<{ user: User }>(`${API_BASE}/users/${id}`, {
       method: 'PUT',
       body: JSON.stringify(userData),
     });
@@ -107,7 +107,7 @@ export async function getRecommendations(userId: string): Promise<{
   total: number;
 }> {
   try {
-    const data = await fetchAPI<{recommendations: Activity[], total: number}>(`${API_BASE}/users/${userId}/recommendations`);
+    const data = await fetchAPI<{ recommendations: Activity[], total: number }>(`${API_BASE}/users/${userId}/recommendations`);
     if (data.recommendations && data.recommendations.length > 0) {
       return data;
     }
@@ -164,7 +164,7 @@ export async function respondActivityRequest(activityId: string, participationId
 export async function getSquads(): Promise<{ squads: any[], count: number }> {
   try {
     const data = await fetchAPI<{ activities: any[], count: number }>(`${API_BASE}/participations`);
-    
+
     // We map activities to the 'squads' key for UI compatibility
     if (data.activities && data.activities.length > 0) {
       return { squads: data.activities, count: data.count };
@@ -202,7 +202,7 @@ export async function getFriends(): Promise<{
   pending_outgoing: User[];
 }> {
   try {
-    const data = await fetchAPI<{friends: User[], pending_incoming: any[], pending_outgoing: any[]}>(`${API_BASE}/friends`);
+    const data = await fetchAPI<{ friends: User[], pending_incoming: any[], pending_outgoing: any[] }>(`${API_BASE}/friends`);
     if (data.friends && data.friends.length > 0) {
       return data;
     }

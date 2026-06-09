@@ -15,6 +15,7 @@ import {
 } from '../services/socialApi';
 import { COLORS } from '../constants/colors';
 import Toast from 'react-native-toast-message';
+import { useRouter } from 'expo-router';
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -42,6 +43,17 @@ export default function NotificationsModal() {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
+
+  const handleNotificationPress = (item: any) => {
+    if (item.type && item.type.startsWith('activity_') && item.related_id) {
+      router.push(`/activities/${item.related_id}`);
+    } else if (item.type === 'message' && item.related_id) {
+      router.push(`/messages`);
+    } else if (item.type && item.type.startsWith('friend_') && item.related_id) {
+      router.push(`/friends`);
+    }
+  };
 
   useEffect(() => {
     if (user) loadNotifs();
@@ -93,7 +105,11 @@ export default function NotificationsModal() {
           data={notifications}
           keyExtractor={item => item.id}
           renderItem={({ item }) => (
-            <View style={[styles.item, !item.read && styles.itemUnread]}>
+            <TouchableOpacity 
+              style={[styles.item, !item.read && styles.itemUnread]}
+              onPress={() => handleNotificationPress(item)}
+              activeOpacity={0.7}
+            >
               <View style={[styles.iconContainer, { backgroundColor: getIconColor(item.type) + '20' }]}>
                 <Ionicons name={getIcon(item.type) as any} size={20} color={getIconColor(item.type)} />
               </View>
@@ -103,7 +119,7 @@ export default function NotificationsModal() {
                 <Text style={styles.itemTime}>{timeAgo(item.created_at)}</Text>
               </View>
               {!item.read && <View style={styles.unreadDot} />}
-            </View>
+            </TouchableOpacity>
           )}
           contentContainerStyle={{ padding: 20 }}
         />
