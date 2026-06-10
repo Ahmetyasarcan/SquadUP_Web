@@ -345,13 +345,27 @@ def list_activities():
     GET /api/activities
     Returns all activities ordered by datetime.
     """
-    activities = db.list_all_activities()
-    # Enrich with participant count
-    enriched = [
-        {**a, "participant_count": db.get_activity_participant_count(a["id"])}
-        for a in activities
-    ]
-    return jsonify({"activities": enriched, "count": len(enriched)}), 200
+    try:
+        activities = db.list_all_activities()
+        # Fetch all active participations in one query to prevent N+1 query socket timeouts
+        client = db.get_client()
+        part_res = (
+            client.table("participations")
+            .select("activity_id")
+            .in_("status", ["joined", "attended"])
+            .execute()
+        )
+        from collections import Counter
+        counts = Counter(p["activity_id"] for p in part_res.data if p.get("activity_id"))
+        
+        enriched = [
+            {**a, "participant_count": counts.get(a["id"], 0)}
+            for a in activities
+        ]
+        return jsonify({"activities": enriched, "count": len(enriched)}), 200
+    except Exception as e:
+        logging.error(f"Error in list_activities: {str(e)}")
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/activities", methods=["POST"])
@@ -525,11 +539,12 @@ def get_my_participations():
     user_id = request.user.id
     try:
         activity_ids = db.get_user_joined_activity_ids(user_id)
-        activities = []
-        for aid in activity_ids:
-            activity = db.get_activity_by_id(aid)
-            if activity:
-                activities.append(activity)
+        if not activity_ids:
+            return jsonify({"activities": [], "count": 0}), 200
+            
+        client = db.get_client()
+        res = client.table("activities").select("*").in_("id", activity_ids).execute()
+        activities = res.data or []
         
         return jsonify({"activities": activities, "count": len(activities)}), 200
     except Exception as e:
@@ -622,6 +637,175 @@ def api_respond_friend_request():
         return jsonify({"error": str(e)}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+@app.route("/api/ai/generate-description", methods=["POST"])
+def ai_generate_description():
+    body = request.get_json() or {}
+    title = body.get("title", "Yeni Etkinlik")
+    category = body.get("category", "sports")
+    level = body.get("competition_level", 3)
+    location = body.get("location", "Belirtilmedi")
+    
+    # 1. Try real Gemini API if key is provided
+    import os
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if api_key:
+        try:
+            import google.generativeai as genai
+            genai.configure(api_key=api_key)
+            
+            prompt = (
+                f"Sen SquadUp uygulamasının akıllı yapay zeka asistanısın. "
+                f"Kullanıcı şu bilgilerle bir etkinlik oluşturuyor:\n"
+                f"- Başlık: {title}\n"
+                f"- Kategori: {category}\n"
+                f"- Seviye: {level}/5\n"
+                f"- Konum: {location}\n\n"
+                f"Bu aktivite için katılımcıları cezbedecek, kısa, enerjik, samimi ve Türkçe bir açıklama metni oluştur. "
+                f"Metin maksimum 2-3 cümle olsun ve emoji içersin. Başka hiçbir açıklama yazma, sadece metnin kendisini dön."
+            )
+            
+            response = None
+            try:
+                model = genai.GenerativeModel('gemini-1.5-flash')
+                response = model.generate_content(prompt)
+            except Exception as flash_err:
+                print("Gemini 1.5 Flash error, trying gemini-pro:", flash_err)
+                try:
+                    model = genai.GenerativeModel('gemini-pro')
+                    response = model.generate_content(prompt)
+                except Exception as pro_err:
+                    print("Gemini Pro error:", pro_err)
+                    
+            if response and response.text:
+                return jsonify({"description": response.text.strip()}), 200
+        except Exception as gemini_err:
+            print("Gemini API overall error:", gemini_err)
+            
+    # 2. Local smart template fallback (guarantees a working demo)
+    import random
+    
+    level_names = {1: "Başlangıç", 2: "Temel", 3: "Orta Seviye", 4: "İleri Seviye", 5: "Profesyonel"}
+    lvl_str = level_names.get(level, "Her Seviyeden")
+    
+    templates = {
+        "sports": [
+            f"Hey, {title} için hazır mıyız? {location} konumunda {lvl_str} keyifli bir maç/antrenman yapacağız. Katılmak isteyenler hemen istek göndersin, kadroyu kuralım! ⚽🔥",
+            f"Spor tutkunları toplansın! {location} adresinde gerçekleşecek olan {title} etkinliğimizde tatlı bir rekabet ve bolca eğlence bizi bekliyor. {lvl_str} oyuncuları bekliyoruz. 🏃‍♂️🏆",
+            f"Haftanın yorgunluğunu {title} ile atmaya ne dersin? Seviyemiz {lvl_str}. Ekip tamamlanmak üzere, yerini kapmak için gecikme! 🚴‍♂️✨"
+        ],
+        "esports": [
+            f"Klan toplanıyor! {title} için Discord'da buluşuyoruz. Rekabet seviyemiz {lvl_str}. Kazanmak için en iyi stratejilerimizi sahaya yansıtacağız. Click click click! 🎮🔥",
+            f"{title} turnuvamıza/maçımıza davetlisiniz! {lvl_str} seviyesinde lobi kuruyoruz. Taktiksel oyun ve eğlenceli bir akşam için hemen katılın! 🎮💥",
+            f"Valorant/CS/LoL veya favori oyunumuz için {title} zamanı! {lvl_str} lobisinde yerinizi alın, takım ruhunu gösterelim. ⚡🎯"
+        ],
+        "board_games": [
+            f"{title} için harika bir masa kuruyoruz! Seviyemiz {lvl_str}. {location} konumunda zarları atmak, stratejileri konuşturmak için hemen katılın! 🎲棋",
+            f"Kutu oyunu severler! {title} için yerimiz sınırlı. {location} adresinde {lvl_str} keyifli bir seans gerçekleştireceğiz. Eğlence garanti! 🃏✨",
+            f"Zorlu stratejiler ve eğlenceli sohbetler... {title} için {location} konumunda buluşup {lvl_str} seviyeli bir rekabet yaşayacağız. Bekliyoruz! 🏰🏆"
+        ],
+        "outdoor": [
+            f"Doğa bizi çağırıyor! {title} için {location} rotasındayız. Seviye: {lvl_str}. Temiz hava, harika manzara ve yeni arkadaşlıklar için hemen katıl! 🏕️🌲",
+            f"Şehrin gürültüsünden kaçıp {title} ile nefes alalım. {location} adresinde {lvl_str} doğa yürüyüşümüz/kampımız olacak. Sırt çantanı hazırla! 🥾⛰️",
+            f"{location} civarında gerçekleştireceğimiz {title} açık hava aktivitemizde {lvl_str} tempoda yürüyeceğiz/bisiklet süreceğiz. Katıl, enerjini tazele! 🚲☀️"
+        ]
+    }
+    
+    category_templates = templates.get(category, templates["sports"])
+    selected = random.choice(category_templates)
+    return jsonify({"description": selected}), 200
+
+@app.route("/api/ai/chat", methods=["POST"])
+def ai_chat():
+    body = request.get_json() or {}
+    message = body.get("message", "")
+    
+    if not message:
+        return jsonify({"reply": "Herhangi bir mesaj göndermedin. Sana nasıl yardımcı olabilirim? 🤖"}), 200
+        
+    # Get active activities list to feed into prompt
+    try:
+        activities = db.list_all_activities()
+        act_list_str = "\n".join([f"- {a['title']} ({a['category']}) - Yer: {a['location']} - Tarih: {a['datetime']}" for a in activities])
+    except Exception as e:
+        print("Error listing activities for AI prompt:", e)
+        act_list_str = "Etkinlik listesi şu an alınamadı."
+        
+    import os
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if api_key:
+        try:
+            import google.generativeai as genai
+            genai.configure(api_key=api_key)
+            
+            prompt = (
+                f"Sen SquadUp uygulamasının akıllı yapay zeka asistanı olan SquadAI'sın.\n"
+                f"SquadUp, üniversite öğrencilerinin kendi seviyelerine ve ilgi alanlarına göre halı saha, oyun, e-spor, "
+                f"kutu oyunları ve doğa aktiviteleri kurup katılabileceği sosyal bir uygulamadır.\n\n"
+                f"Şu anda uygulamada aktif olan ve veritabanında kayıtlı etkinlikler şunlar:\n{act_list_str}\n\n"
+                f"Kullanıcının sorusu şu: {message}\n\n"
+                f"Kullanıcıya samimi, eğlenceli ve yardımsever bir şekilde Türkçe cevap ver. Cevabında emojiler kullan. "
+                f"Eğer kullanıcı etkinlik önerisi isterse yukarıdaki aktif etkinliklerden en uygun olanları öner. "
+                f"Cevabın makul uzunlukta (maksimum 4-5 cümle) olsun."
+            )
+            
+            response = None
+            try:
+                model = genai.GenerativeModel('gemini-1.5-flash')
+                response = model.generate_content(prompt)
+            except Exception as flash_err:
+                print("Gemini 1.5 Flash error in chat, trying gemini-pro:", flash_err)
+                try:
+                    model = genai.GenerativeModel('gemini-pro')
+                    response = model.generate_content(prompt)
+                except Exception as pro_err:
+                    print("Gemini Pro error in chat:", pro_err)
+                    
+            if response and response.text:
+                return jsonify({"reply": response.text.strip()}), 200
+        except Exception as gemini_err:
+            print("Gemini API overall error in chat:", gemini_err)
+            
+    # Fallback to local rule-based chatbot if API key is missing or fails
+    msg_lower = message.lower()
+    
+    if "spor" in msg_lower or "futbol" in msg_lower or "koşu" in msg_lower or "basketbol" in msg_lower:
+        reply = "Uygulamadaki spor etkinliklerini arıyorsun sanırım! ⚽🏃‍♂️ Şu an aktif spor etkinliklerimiz şunlar:\n"
+        sports_acts = [a for a in activities if a["category"] == "sports"] if 'activities' in locals() else []
+        if sports_acts:
+            for a in sports_acts[:3]:
+                reply += f"\n• {a['title']} (Konum: {a['location']})"
+            reply += "\n\nHemen bunlara katılma isteği gönderebilirsin! Başka bir kategori ister misin?"
+        else:
+            reply += "Şu an aktif bir spor etkinliği yok ama hemen sen yeni bir ilan açabilirsin! 🏟️"
+            
+    elif "oyun" in msg_lower or "espor" in msg_lower or "valorant" in msg_lower or "gaming" in msg_lower:
+        reply = "Espor ve oyun seanslarımız harika geçiyor! 🎮🔥 Aktif gaming etkinliklerimiz:\n"
+        esports_acts = [a for a in activities if a["category"] == "esports"] if 'activities' in locals() else []
+        if esports_acts:
+            for a in esports_acts[:3]:
+                reply += f"\n• {a['title']} (Konum: {a['location']})"
+            reply += "\n\nHem web hem mobilden katılma isteği atabilirsin!"
+        else:
+            reply += "Şu an aktif oyun etkinliği yok, Discord kanalı için sen bir etkinlik kurabilirsin! 👾"
+            
+    elif "kutu" in msg_lower or "board" in msg_lower or "satranç" in msg_lower or "catan" in msg_lower:
+        reply = "Kutu oyunları ve strateji geceleri tam sana göre! 🎲♟️ Şu anki masalarımız:\n"
+        board_acts = [a for a in activities if a["category"] == "board_games"] if 'activities' in locals() else []
+        if board_acts:
+            for a in board_acts[:3]:
+                reply += f"\n• {a['title']} (Konum: {a['location']})"
+            reply += "\n\nZarları atmaya hazır mısın? 🎲"
+        else:
+            reply += "Şu an aktif kutu oyunu masası yok, hemen yenisini kurabilirsin!"
+            
+    elif "merhaba" in msg_lower or "selam" in msg_lower or "hey" in msg_lower:
+        reply = "Merhaba! Ben SquadAI Asistanı. 🤖✨ SquadUp uygulamasında aktif aktiviteleri bulmana, arkadaşlarınla eşleşmene ve hobi gruplarımızı keşfetmene yardımcı oluyorum. Ne yapmak istersin? (Örn: 'Spor etkinliklerini listele')"
+        
+    else:
+        reply = "Seni tam anlayamadım ama ben SquadAI, SquadUp asistanıyım! 🤖 Aktif spor, oyun, kutu oyunları veya doğa etkinliklerini bulmama ne dersin? Aramak istediğin kategoriyi yazabilirsin."
+        
+    return jsonify({"reply": reply}), 200
 
 # ---------------------------------------------------------------------------
 # Entry point

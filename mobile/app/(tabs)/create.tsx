@@ -17,7 +17,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useAuth } from '../../contexts/AuthContext';
-import { createActivity } from '../../services/api';
+import { createActivity, generateAIDescription } from '../../services/api';
 import { COLORS } from '../../constants/colors';
 import { CATEGORIES, COMPETITION_LEVELS } from '../../constants/translations';
 
@@ -53,8 +53,37 @@ export default function CreateActivityScreen() {
     max_participants: 10,
   });
 
-  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm(prev => ({ ...prev, [key]: value }));
+  const [aiLoading, setAiLoading] = useState(false);
+
+  async function handleGenerateAI() {
+    if (!form.title.trim()) {
+      Toast.show({ type: 'error', text1: 'Hata', text2: 'Önce bir aktivite başlığı girmelisiniz' });
+      return;
+    }
+    if (!form.location.trim()) {
+      Toast.show({ type: 'error', text1: 'Hata', text2: 'Önce bir konum girmelisiniz' });
+      return;
+    }
+
+    setAiLoading(true);
+    try {
+      const data = await generateAIDescription({
+        title: form.title,
+        category: form.category,
+        competition_level: form.competition_level,
+        location: form.location,
+      });
+      if (data && data.description) {
+        update('description', data.description);
+        Toast.show({ type: 'success', text1: 'Başarılı ✨', text2: 'Açıklama yapay zeka ile oluşturuldu!' });
+      } else {
+        Toast.show({ type: 'error', text1: 'Hata', text2: 'Açıklama üretilemedi' });
+      }
+    } catch (err: any) {
+      Toast.show({ type: 'error', text1: 'Hata', text2: err.message || 'Bağlantı hatası' });
+    } finally {
+      setAiLoading(false);
+    }
   }
 
   function validate(): string | null {
@@ -146,7 +175,20 @@ export default function CreateActivityScreen() {
 
           {/* Description */}
           <View style={styles.field}>
-            <Text style={styles.label}>Açıklama *</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>Açıklama *</Text>
+              <TouchableOpacity
+                onPress={handleGenerateAI}
+                disabled={aiLoading}
+                style={{ flexDirection: 'row', alignItems: 'center', opacity: aiLoading ? 0.6 : 1 }}
+              >
+                {aiLoading ? (
+                  <ActivityIndicator size="small" color={COLORS.primaryLight} style={{ marginRight: 4 }} />
+                ) : (
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primaryLight }}>✨ AI ile Oluştur</Text>
+                )}
+              </TouchableOpacity>
+            </View>
             <TextInput
               style={[styles.input, styles.textarea]}
               placeholder="Aktivite hakkında kısa bir açıklama..."

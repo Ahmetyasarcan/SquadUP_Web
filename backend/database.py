@@ -470,13 +470,21 @@ def list_all_squads() -> List[Dict]:
         res = client.table("squads").select("*").execute()
         squads = res.data if res.data else []
         
-        # Enrich with member count
-        for squad in squads:
-            try:
-                count_res = client.table("squad_members").select("id", count="exact").eq("squad_id", squad["id"]).execute()
-                squad["member_count"] = count_res.count or 0
-            except:
+        if not squads:
+            return []
+            
+        # Enrich with member count in one query
+        try:
+            members_res = client.table("squad_members").select("squad_id").execute()
+            from collections import Counter
+            counts = Counter(m["squad_id"] for m in members_res.data if m.get("squad_id"))
+            for squad in squads:
+                squad["member_count"] = counts.get(squad["id"], 0)
+        except Exception as squad_err:
+            print("Error fetching squad member counts:", squad_err)
+            for squad in squads:
                 squad["member_count"] = 0
+                
         return squads
     except Exception as e:
         error_str = str(e).lower()

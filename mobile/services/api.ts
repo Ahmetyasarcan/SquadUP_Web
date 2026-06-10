@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { MOCK_ACTIVITIES, MOCK_SQUADS, MOCK_FRIENDS } from '../constants/mockData';
 
 // Change this to your computer's local IP when testing on physical device
-const API_BASE = 'http://10.192.158.60:5000/api';
+const API_BASE = 'http://172.20.10.2:5000/api';
 
 // ========== ERROR HANDLING ==========
 
@@ -229,4 +229,16 @@ export async function respondToFriendRequest(requestId: string, status: 'accepte
   } catch (err) {
     return { status: 'success' };
   }
+}
+
+export async function generateAIDescription(data: {
+  title: string;
+  category: string;
+  competition_level: number;
+  location: string;
+}): Promise<any> {
+  return fetchAPI(`${API_BASE}/ai/generate-description`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }

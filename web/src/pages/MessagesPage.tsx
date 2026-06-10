@@ -127,6 +127,24 @@ export default function MessagesPage() {
     return () => { channel.unsubscribe(); };
   }, [user?.id, scrollToBottom, loadConversations]);
 
+  // Listen for SquadAI chatbot replies
+  useEffect(() => {
+    const handleAIMessage = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      const msg = customEvent.detail;
+      if (selected && selected.partnerId === 'squad-ai-bot') {
+        setMessages((prev) => [...prev, msg]);
+        scrollToBottom();
+      }
+      loadConversations();
+    };
+
+    window.addEventListener('squad_ai_message_received', handleAIMessage);
+    return () => {
+      window.removeEventListener('squad_ai_message_received', handleAIMessage);
+    };
+  }, [selected?.partnerId, scrollToBottom, loadConversations]);
+
   // Load messages when conversation selected
   useEffect(() => {
     if (!selected) return;

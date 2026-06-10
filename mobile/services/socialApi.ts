@@ -1,4 +1,42 @@
 import { supabase } from '../lib/supabase';
+import { DeviceEventEmitter } from 'react-native';
+
+const API_BASE = 'http://172.20.10.2:5000/api';
+
+// Memory cache for mobile chatbot history
+let mobileAIChatHistory: any[] = [];
+
+// Try to use AsyncStorage if available, fallback to memory
+let AsyncStorage: any = null;
+try {
+  AsyncStorage = require('@react-native-async-storage/async-storage').default;
+} catch (e) {
+  // Fallback if not installed
+}
+
+async function getAIChatHistory(): Promise<any[]> {
+  if (AsyncStorage) {
+    try {
+      const raw = await AsyncStorage.getItem('chat_history_squad_ai');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return mobileAIChatHistory;
+    }
+  }
+  return mobileAIChatHistory;
+}
+
+async function saveAIChatHistory(history: any[]) {
+  mobileAIChatHistory = history;
+  if (AsyncStorage) {
+    try {
+      await AsyncStorage.setItem('chat_history_squad_ai', JSON.stringify(history));
+    } catch {
+      // ignore
+    }
+  }
+}
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPERS
@@ -200,6 +238,62 @@ export async function markAllNotificationsAsRead() {
 export async function sendMessage(receiverId: string, message: string) {
   const user = await getCurrentUser();
 
+  if (receiverId === 'squad-ai-bot') {
+    const userMsg = {
+      id: `ai-user-${Date.now()}`,
+      sender_id: user.id,
+      receiver_id: 'squad-ai-bot',
+      message: message,
+      created_at: new Date().toISOString(),
+      read: true,
+    };
+    
+    // Save user message to history
+    let history = await getAIChatHistory();
+    if (history.length === 0) {
+      // Add initial welcome message first if history was empty
+      history.push({
+        id: 'ai-welcome-msg',
+        sender_id: 'squad-ai-bot',
+        receiver_id: user.id,
+        message: 'Merhaba! Ben SquadAI Asistanı. 🤖✨ SquadUp uygulamasında aktif aktiviteleri bulmana, yeni arkadaşlar edinmene veya oyun/spor ilanları aramana yardımcı olabilirim. Ne arıyorsun? (Örn: "Spor etkinliklerini listele")',
+        created_at: new Date(Date.now() - 60000).toISOString(),
+        read: true,
+      });
+    }
+    history.push(userMsg);
+    await saveAIChatHistory(history);
+
+    // Call backend API for reply
+    try {
+      const response = await fetch(`${API_BASE}/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: message }),
+      });
+      if (response.ok) {
+        const resData = await response.json();
+        const aiReplyMsg = {
+          id: `ai-reply-${Date.now()}`,
+          sender_id: 'squad-ai-bot',
+          receiver_id: user.id,
+          message: resData.reply,
+          created_at: new Date().toISOString(),
+          read: true,
+        };
+        history.push(aiReplyMsg);
+        await saveAIChatHistory(history);
+        
+        // Trigger DeviceEventEmitter event so mobile app re-renders messages
+        DeviceEventEmitter.emit('squad_ai_message_received', aiReplyMsg);
+      }
+    } catch (err) {
+      console.error('SquadAI chatbot endpoint call failed:', err);
+    }
+    
+    return userMsg;
+  }
+
   const { data, error } = await supabase
     .from('messages')
     .insert({
@@ -282,18 +376,47 @@ export async function getConversations(): Promise<Conversation[]> {
     });
   }
 
-  return conversations;
+  // Prepend SquadAI conversation
+  const aiHistory = await getAIChatHistory();
+  const lastMsg = aiHistory.length > 0 ? aiHistory[aiHistory.length - 1] : null;
+  const aiConv: Conversation = {
+    partnerId: 'squad-ai-bot',
+    partnerName: 'SquadAI Asistanı 🤖',
+    partnerEmail: 'squadai@squadup.com',
+    lastMessage: lastMsg ? lastMsg.message : 'Merhaba! Ben SquadAI. Sana uygun etkinlikleri bulmamı ister misin?',
+    lastMessageAt: lastMsg ? lastMsg.created_at : new Date().toISOString(),
+    unreadCount: 0,
+    isOwn: lastMsg ? lastMsg.sender_id === user.id : false,
+  };
+
+  return [aiConv, ...conversations];
 }
 
 export async function getMessages(partnerId: string) {
   const user = await getCurrentUser();
+
+  if (partnerId === 'squad-ai-bot') {
+    const history = await getAIChatHistory();
+    if (history.length === 0) {
+      const defaultWelcome = {
+        id: 'ai-welcome-msg',
+        sender_id: 'squad-ai-bot',
+        receiver_id: user.id,
+        message: 'Merhaba! Ben SquadAI Asistanı. 🤖✨ SquadUp uygulamasında aktif aktiviteleri bulmana, yeni arkadaşlar edinmene veya oyun/spor ilanları aramana yardımcı olabilirim. Ne arıyorsun? (Örn: "Spor etkinliklerini listele")',
+        created_at: new Date(Date.now() - 60000).toISOString(),
+        read: true,
+      };
+      return [defaultWelcome];
+    }
+    return history;
+  }
 
   const { data, error } = await supabase
     .from('messages')
     .select('*')
     .or(
       `and(sender_id.eq.${user.id},receiver_id.eq.${partnerId}),` +
-        `and(sender_id.eq.${partnerId},receiver_id.eq.${user.id})`
+      `and(sender_id.eq.${partnerId},receiver_id.eq.${user.id})`
     )
     .order('created_at', { ascending: true });
 

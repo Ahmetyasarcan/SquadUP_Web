@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
-import { createActivity } from '../services/api';
+import { createActivity, generateAIDescription } from '../services/api';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 import { UI_TEXT, CATEGORIES, COMPETITION_LEVELS, CATEGORY_ICONS } from '../constants/translations';
@@ -48,6 +48,35 @@ export default function CreateActivityPage() {
         delete next[key];
         return next;
       });
+    }
+  }
+
+  const [aiLoading, setAiLoading] = useState(false);
+
+  async function handleGenerateAI() {
+    if (!form.title.trim()) {
+      toast.error('Önce bir aktivite başlığı girmelisiniz');
+      return;
+    }
+    if (!form.location.trim()) {
+      toast.error('Önce bir konum girmelisiniz');
+      return;
+    }
+
+    setAiLoading(true);
+    const res = await generateAIDescription({
+      title: form.title,
+      category: form.category,
+      competition_level: form.competition_level,
+      location: form.location,
+    });
+    setAiLoading(false);
+
+    if (res.data?.description) {
+      update('description', res.data.description);
+      toast.success('Yapay zeka açıklaması başarıyla üretildi! ✨');
+    } else {
+      toast.error(res.error || 'Açıklama üretilemedi. Backend sunucusunu kontrol edin.');
     }
   }
 
@@ -163,9 +192,28 @@ export default function CreateActivityPage() {
           />
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              {UI_TEXT.create.description} *
-            </label>
+            <div className="flex justify-between items-center mb-1.5">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {UI_TEXT.create.description} *
+              </label>
+              <button
+                type="button"
+                onClick={handleGenerateAI}
+                disabled={aiLoading}
+                className="text-xs text-primary-500 hover:text-primary-600 dark:text-primary-400 dark:hover:text-primary-300 font-semibold flex items-center gap-1 focus:outline-none disabled:opacity-50"
+              >
+                {aiLoading ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Yapay Zeka Oluşturuyor...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>✨ AI ile Açıklama Yaz</span>
+                  </>
+                )}
+              </button>
+            </div>
             <textarea
               value={form.description}
               onChange={(e) => update('description', e.target.value)}

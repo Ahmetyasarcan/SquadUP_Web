@@ -59,8 +59,8 @@ export default function ActivityDetailPage() {
           }
         }
 
-        if (statRes.data) {
-          setUserStatus(statRes.data.statuses[id]);
+        if (statRes.data && id) {
+          setUserStatus((statRes.data.statuses as Record<string, string>)[id]);
         }
       } catch (err) {
         console.error(err);

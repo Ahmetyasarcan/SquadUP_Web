@@ -233,3 +233,15 @@ export async function respondToFriendRequest(requestId: string, status: 'accepte
     body: JSON.stringify({ request_id: requestId, status }),
   });
 }
+
+export async function generateAIDescription(data: {
+  title: string;
+  category: string;
+  competition_level: number;
+  location: string;
+}): Promise<ApiResponse<{ description: string }>> {
+  return fetchJSON<{ description: string }>(`${API_BASE}/ai/generate-description`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}

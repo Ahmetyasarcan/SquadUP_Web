@@ -9,7 +9,8 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Keyboard
+  Keyboard,
+  DeviceEventEmitter
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,6 +91,18 @@ export default function MessagesScreen() {
     });
     return () => { channel.unsubscribe(); };
   }, [user]);
+
+  // Listen for SquadAI chatbot replies on mobile
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('squad_ai_message_received', (msg) => {
+      if (selected && selected.partnerId === 'squad-ai-bot') {
+        setMessages((prev) => [...prev, msg]);
+        setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+      }
+      loadConversations();
+    });
+    return () => { sub.remove(); };
+  }, [selected?.partnerId]);
 
   // Load messages when conversation selected
   useEffect(() => {
